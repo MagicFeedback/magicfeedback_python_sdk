@@ -65,10 +65,13 @@ def _normalize_metadata_item(item):
 
 
 class FeedbackAPI:
-    def __init__(self, base_url, headers, logger):
+    def __init__(self, base_url, headers, logger, transport=None):
         self.base_url = base_url
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
         # integrationId -> {"companyId", "productId"}, read once per client.
         self._integrations = {}
 
@@ -136,7 +139,7 @@ class FeedbackAPI:
 
         _normalize_pair_values(feedback)
 
-        return make_request("POST", url, self.headers, json=feedback, logger=self.logger)
+        return make_request("POST", url, self.headers, json=feedback, logger=self.logger, transport=self.transport)
 
     def _get_integration(self, integration_id):
         """Return the integration's companyId/productId, read once per client.
@@ -148,7 +151,7 @@ class FeedbackAPI:
         if integration_id in self._integrations:
             return self._integrations[integration_id]
         url = f"{self.base_url}/integrations/{quote(integration_id, safe='')}"
-        data = make_request("GET", url, self.headers, logger=self.logger) or {}
+        data = make_request("GET", url, self.headers, logger=self.logger, transport=self.transport) or {}
         if not isinstance(data, dict):
             raise ValueError(f"Unexpected response reading integration {integration_id!r}")
         ids = {field: data.get(field) for field in ("companyId", "productId")}
@@ -160,7 +163,7 @@ class FeedbackAPI:
         url = f"{self.base_url}/feedbacks/{feedback_id}"
         if filter:
             url += f"?filter={json.dumps(filter)}"
-        feedback = make_request("GET", url, self.headers, logger=self.logger)
+        feedback = make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
         if isinstance(feedback, dict):
             _normalize_pair_values(feedback)
         return feedback
@@ -169,7 +172,7 @@ class FeedbackAPI:
         url = f"{self.base_url}/feedbacks"
         if filter:
             url += f"?filter={json.dumps(filter)}"
-        feedbacks = make_request("GET", url, self.headers, logger=self.logger)
+        feedbacks = make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
         if isinstance(feedbacks, list):
             for feedback in feedbacks:
                 if isinstance(feedback, dict):
@@ -179,7 +182,7 @@ class FeedbackAPI:
     def update(self, feedback_id, feedback):
         url = f"{self.base_url}/feedbacks/{feedback_id}"
         _normalize_pair_values(feedback)
-        return make_request("PATCH", url, self.headers, json=feedback, logger=self.logger)
+        return make_request("PATCH", url, self.headers, json=feedback, logger=self.logger, transport=self.transport)
 
     def update_metadata_batch(self, items, mode=None):
         """Merge metadata into many feedbacks and trigger re-analysis.
@@ -221,11 +224,11 @@ class FeedbackAPI:
         }
         if mode is not None:
             payload["mode"] = mode
-        return make_request("POST", url, self.headers, json=payload, logger=self.logger)
+        return make_request("POST", url, self.headers, json=payload, logger=self.logger, transport=self.transport)
 
     def delete(self, feedback_id):
         url = f"{self.base_url}/feedbacks/{feedback_id}"
-        return make_request("DELETE", url, self.headers, logger=self.logger)
+        return make_request("DELETE", url, self.headers, logger=self.logger, transport=self.transport)
 
     def upload_attachment(
         self,
@@ -309,7 +312,7 @@ class FeedbackAPI:
         # Remove Content-Type so requests sets it automatically with the multipart boundary
         headers = {k: v for k, v in self.headers.items() if k.lower() != "content-type"}
 
-        return make_request("POST", url, headers, files=files, data=data, logger=self.logger)
+        return make_request("POST", url, headers, files=files, data=data, logger=self.logger, transport=self.transport)
 
     def _get_existing_attachments(self, feedback_id):
         """Return the feedback's current attachments (list of dicts).
@@ -337,7 +340,10 @@ class FeedbackAPI:
         if not url:
             return None
         try:
-            resp = requests.get(url, timeout=30)
+            if self.transport is not None:
+                resp = self.transport.request("GET", url, timeout=30)
+            else:
+                resp = requests.get(url, timeout=30)
             resp.raise_for_status()
             return hashlib.sha256(resp.content).hexdigest()
         except Exception as exc:

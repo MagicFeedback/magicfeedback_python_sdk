@@ -6,10 +6,13 @@ MAX_UPSERT_BATCH = 500
 
 
 class ContactsAPI:
-    def __init__(self, base_url, headers, logger):
+    def __init__(self, base_url, headers, logger, transport=None):
         self.base_url = base_url
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
 
     def create(self, contact):
         """Create a contact, or update the one that already has its ``externalId``.
@@ -30,18 +33,18 @@ class ContactsAPI:
         for field in required_fields:
             if field not in contact:
                 raise ValueError(f"Missing required field: {field}")
-        return make_request("POST", url, self.headers, json=contact, logger=self.logger)
+        return make_request("POST", url, self.headers, json=contact, logger=self.logger, transport=self.transport)
 
     def get(self, filter=None):
         url = f"{self.base_url}/crm/contacts"
         if filter:
             import json
             url += f"?filter={json.dumps(filter)}"
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
 
     def update(self, contact_id, contact):
         url = f"{self.base_url}/crm/contacts/{contact_id}"
-        return make_request("PATCH", url, self.headers, json=contact, logger=self.logger)
+        return make_request("PATCH", url, self.headers, json=contact, logger=self.logger, transport=self.transport)
 
     def update_fields(self, contact_id, custom_fields=None, **native_fields):
         """Merge custom fields (and a few native fields) into a contact.
@@ -76,7 +79,7 @@ class ContactsAPI:
         # deliberate no-op merge.
         if custom_fields is not None:
             payload["customFields"] = custom_fields
-        return make_request("PATCH", url, self.headers, json=payload, logger=self.logger)
+        return make_request("PATCH", url, self.headers, json=payload, logger=self.logger, transport=self.transport)
 
     def upsert(self, contact):
         """Create-or-update a single contact, matched by email first.
@@ -109,7 +112,7 @@ class ContactsAPI:
         for field in required_fields:
             if field not in contact:
                 raise ValueError(f"Missing required field: {field}")
-        return make_request("POST", url, self.headers, json=contact, logger=self.logger)
+        return make_request("POST", url, self.headers, json=contact, logger=self.logger, transport=self.transport)
 
     def upsert_batch(self, items, chunk_size=MAX_UPSERT_BATCH):
         """Upsert many contacts in one go, each matched as in :meth:`upsert`.
@@ -143,7 +146,8 @@ class ContactsAPI:
         for start in range(0, len(items), chunk_size):
             chunk = items[start:start + chunk_size]
             res = make_request(
-                "POST", url, self.headers, json={"items": chunk}, logger=self.logger
+                "POST", url, self.headers, json={"items": chunk}, logger=self.logger,
+                transport=self.transport,
             )
             totals["contacts"] += res.get("contacts", len(chunk))
             totals["created"] += res.get("created", 0)
@@ -158,4 +162,4 @@ class ContactsAPI:
 
     def delete(self, contact_id):
         url = f"{self.base_url}/crm/contacts/{contact_id}"
-        return make_request("DELETE", url, self.headers, logger=self.logger)
+        return make_request("DELETE", url, self.headers, logger=self.logger, transport=self.transport)

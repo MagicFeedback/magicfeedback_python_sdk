@@ -7,10 +7,13 @@ from magicfeedback_sdk.utils.request import make_request
 class DashboardsAPI:
     """Your custom dashboards (``client.dashboards``)."""
 
-    def __init__(self, base_url, headers, logger):
+    def __init__(self, base_url, headers, logger, transport=None):
         self.base_url = base_url
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
 
     def get_data(self, dashboard_id, start_date=None, end_date=None):
         """A dashboard with what each of its widgets shows, as one dict.
@@ -58,4 +61,4 @@ class DashboardsAPI:
         url = f"{self.base_url}/dashboard/{quote(str(dashboard_id), safe='')}/data"
         if start_date:
             url += "?" + urlencode({"startDate": _day(start_date), "endDate": _day(end_date)})
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)

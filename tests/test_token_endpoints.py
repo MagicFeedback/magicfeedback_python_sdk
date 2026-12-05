@@ -134,11 +134,14 @@ def test_client_with_api_key_never_signs_in(api):
 
 
 def test_api_key_comes_last_so_positional_calls_bind_as_in_1_0_22():
-    assert list(inspect.signature(MagicFeedback).parameters) == [
+    params = inspect.signature(MagicFeedback).parameters.values()
+    assert [p.name for p in params if p.kind == p.POSITIONAL_OR_KEYWORD] == [
         "user", "password", "base_url", "ip_key", "auth_source", "gcp_project_id",
         "datastore_database_id", "token_kind", "token_email", "token_max_age_min",
         "datastore_timeout_s", "api_key",
     ]
+    # Later additions (1.0.27) are keyword-only, so they can never shift a positional call.
+    assert [p.name for p in params if p.kind == p.KEYWORD_ONLY] == ["timeout", "pool_maxsize"]
 
 
 def test_ip_key_is_ignored_with_a_warning(api):

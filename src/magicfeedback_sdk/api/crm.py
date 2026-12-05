@@ -31,10 +31,13 @@ class CrmAPI:
     logs in again once if the token expired, e.g. during a long load.
     """
 
-    def __init__(self, base_url, headers, logger, refresh_token=None, retries=3, backoff_s=2.0):
+    def __init__(self, base_url, headers, logger, refresh_token=None, retries=3, backoff_s=2.0, transport=None):
         self.base_url = base_url
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
         # The client's refresh_token(): it mutates the shared headers dict, so
         # a retried request picks the new token up.
         self.refresh_token = refresh_token
@@ -173,7 +176,8 @@ class CrmAPI:
         while True:
             try:
                 return make_request(
-                    method, url, self.headers, json=body, logger=self.logger, timeout=REQUEST_TIMEOUT
+                    method, url, self.headers, json=body, logger=self.logger, timeout=REQUEST_TIMEOUT,
+                    transport=self.transport,
                 )
             except requests.HTTPError as e:
                 status = e.response.status_code if e.response is not None else None

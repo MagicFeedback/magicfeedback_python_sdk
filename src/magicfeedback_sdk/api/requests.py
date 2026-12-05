@@ -70,25 +70,29 @@ class RequestsAPI:
         base_url: str,
         headers: Dict[str, str],
         logger: Any = None,
+        transport=None,
     ):
         self.base_url = base_url.rstrip("/")
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
 
     def get(self, filter=None):
         url = f"{self.base_url}/requests"
         if filter:
             import json
             url += f"?filter={json.dumps(filter)}"
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
 
     def get_id(self, request_id, filter=None):
         url = f"{self.base_url}/requests/{request_id}"
         if filter:
             import json
             url += f"?filter={json.dumps(filter)}"
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
 
     def update(self, request_id, request):
         url = f"{self.base_url}/requests/{request_id}"
-        return make_request("PATCH", url, self.headers, json=request, logger=self.logger)
+        return make_request("PATCH", url, self.headers, json=request, logger=self.logger, transport=self.transport)

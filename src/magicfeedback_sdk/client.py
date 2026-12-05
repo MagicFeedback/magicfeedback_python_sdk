@@ -14,6 +14,7 @@ from magicfeedback_sdk.api.companies import CompaniesAPI
 from magicfeedback_sdk.api.signals import SignalsAPI
 from magicfeedback_sdk.auth import AuthManager
 from magicfeedback_sdk.logging_config import configure_logger
+from magicfeedback_sdk.utils.request import DEFAULT_POOL_MAXSIZE, DEFAULT_TIMEOUT, HttpTransport
 
 
 class MagicFeedback:
@@ -33,6 +34,9 @@ class MagicFeedback:
         # Last, so the positional order of the parameters above stays the one
         # 1.0.22 and earlier had.
         api_key: str = None,
+        *,
+        timeout=DEFAULT_TIMEOUT,
+        pool_maxsize: int = DEFAULT_POOL_MAXSIZE,
     ):
         """Create a MagicFeedback API client.
 
@@ -69,6 +73,15 @@ class MagicFeedback:
             in. Keeps the fallback fast instead of blocking on the
             Datastore client's default ~60s retry deadline.
         :param api_key: a Deepdots API key; when given, used as is.
+        :param timeout: ``(connect, read)`` seconds for every API call, or one
+            number for both. Default ``(10, 600)``: the API ends any request at
+            10 minutes, so this only stops a dead connection from hanging
+            forever. ``None`` waits without limit (the behaviour up to 1.0.26).
+        :param pool_maxsize: keep-alive connections kept per host and thread.
+
+        The client reuses its connections across calls (one ``requests``
+        Session per thread). Call ``close()`` when done with it, or use it as a
+        context manager: ``with Deepdots(api_key=...) as client: ...``.
         """
         self.logger = configure_logger()
         self.base_url = base_url
@@ -101,19 +114,33 @@ class MagicFeedback:
             self.api_key = self.auth.get_api_key(user, password, source=auth_source)
         self.headers = {"Authorization": f"Bearer {self.api_key}"}
 
+        # One set of connections for every API below (see HttpTransport).
+        self.transport = HttpTransport(timeout=timeout, pool_maxsize=pool_maxsize)
+        t = self.transport
+
         # APIs
-        self.feedbacks = FeedbackAPI(self.base_url, self.headers, self.logger)
-        self.contacts = ContactsAPI(self.base_url, self.headers, self.logger)
-        self.crm = CrmAPI(self.base_url, self.headers, self.logger, refresh_token=self.refresh_token)
-        self.campaigns = CampaignsAPI(self.base_url, self.headers, self.logger)
-        self.metrics = MetricsAPI(self.base_url, self.headers, self.logger)
-        self.integrations_questions = IntegrationsQuestionsAPI(self.base_url, self.headers, self.logger)
-        self.products = ProductsAPI(self.base_url, self.headers, self.logger)   
-        self.reports = ReportsAPI(self.base_url, self.headers, self.logger)
-        self.companies = CompaniesAPI(self.base_url, self.headers, self.logger)
-        self.requests = RequestsAPI(self.base_url, self.headers, self.logger)
-        self.signals = SignalsAPI(self.base_url, self.headers, self.logger)
-        self.dashboards = DashboardsAPI(self.base_url, self.headers, self.logger)
+        self.feedbacks = FeedbackAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.contacts = ContactsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.crm = CrmAPI(self.base_url, self.headers, self.logger, refresh_token=self.refresh_token, transport=t)
+        self.campaigns = CampaignsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.metrics = MetricsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.integrations_questions = IntegrationsQuestionsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.products = ProductsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.reports = ReportsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.companies = CompaniesAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.requests = RequestsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.signals = SignalsAPI(self.base_url, self.headers, self.logger, transport=t)
+        self.dashboards = DashboardsAPI(self.base_url, self.headers, self.logger, transport=t)
+
+    def close(self):
+        """Close the client's connections. The client cannot be used afterwards."""
+        self.transport.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
 
     def set_logging(self, level):
         self.logger.setLevel(level)
