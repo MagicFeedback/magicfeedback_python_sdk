@@ -13,10 +13,13 @@ class SignalsAPI:
       - GET /signals/count?filter=<LoopBackFilterJSON>
     """
 
-    def __init__(self, base_url: str, headers: Dict[str, str], logger: Any = None):
+    def __init__(self, base_url: str, headers: Dict[str, str], logger: Any = None, transport=None):
         self.base_url = base_url.rstrip("/")
         self.headers = headers
         self.logger = logger
+        # The client's HttpTransport: shared connections + its timeout (None: one
+        # connection per call, as before 1.0.27).
+        self.transport = transport
 
     def get(self, filter=None, filter_by_metrics=None):
         url = f"{self.base_url}/signals"
@@ -29,7 +32,7 @@ class SignalsAPI:
             params.append(f"filterByMetrics={json.dumps(filter_by_metrics)}")
         if params:
             url += "?" + "&".join(params)
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
 
     def count(self, filter=None, filter_by_metrics=None):
         url = f"{self.base_url}/signals/count"
@@ -42,4 +45,4 @@ class SignalsAPI:
             params.append(f"filterByMetrics={json.dumps(filter_by_metrics)}")
         if params:
             url += "?" + "&".join(params)
-        return make_request("GET", url, self.headers, logger=self.logger)
+        return make_request("GET", url, self.headers, logger=self.logger, transport=self.transport)
